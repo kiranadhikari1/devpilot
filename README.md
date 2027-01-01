@@ -2,19 +2,22 @@
 
 **Your codebase, understood.**
 
-DevPilot is a local-first frontend concept for a developer assistant that will help people explore repositories. This milestone is intentionally a UI-only skeleton.
+DevPilot is a local-first frontend concept for a developer assistant that will help people explore repositories.
 
-## Current scope
+## Current frontend functionality
 
-- Responsive React and TypeScript dashboard shell
-- Local navigation between dashboard, repositories, AI chat preview, and settings
-- Dark developer-focused visual system using Tailwind CSS and shadcn/ui-style components
-- Clearly labeled illustrative chat content
-- Chat composer, repository actions, and unfinished controls are disabled
+- Responsive React and TypeScript dashboard, repositories, chat-preview, and settings views
+- Add a GitHub repository URL from the dashboard or repositories view
+- Validate GitHub URL format locally and normalize clone-style `.git` suffixes
+- Detect duplicate repository URLs after canonicalization
+- Show a temporary repository card with the owner, name, entered URL, and actual local date added
+- Clearly label description and programming language as not fetched placeholder fields
+- Show indexing status as **Not Indexed**
+- Remove repository previews from the current tab
 
-There is no backend, API client, repository indexing, authentication, persistence, or AI provider integration. The chat preview cannot submit a prompt and the app makes no network requests. No API keys or credentials are included, requested, or stored. The UI has no sensitive user data to encrypt.
+Repository previews are held in frontend memory only. Refreshing the page clears them. The app does not contact GitHub, verify public/private visibility, fetch repository metadata or source files, or start indexing. The AI chat remains illustrative mock content with a disabled composer. There is no backend, database, authentication, AI provider integration, or credential configuration.
 
-Future backend, authentication, data storage, encryption, and BYOK decisions will be made before those features are introduced. Keep this app local during this phase; do not deploy it yet.
+No environment variables or credentials are required for this frontend-only milestone. The app has no sensitive data to encrypt.
 
 ## Local setup
 
@@ -25,7 +28,7 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite (normally `http://localhost:5173`). The development server is configured for localhost only.
+Open the local URL printed by Vite (normally `http://127.0.0.1:5173`). The development server binds to localhost only.
 
 ## Quality checks
 
@@ -40,7 +43,7 @@ npm run build
 
 ```text
 apps/web/       React UI, local preview data, and frontend tests
-docs/           Project decisions and future architecture notes
+docs/           Current architecture and project decisions
 ```
 
 ## Planned next steps
@@ -49,4 +52,4 @@ docs/           Project decisions and future architecture notes
 2. Design a backend/API boundary and repository access flow.
 3. Decide authentication, storage, privacy, and encryption requirements.
 4. Separately choose whether and how AI providers and BYOK are supported.
-5. Add repository indexing and AI features only after those decisions.
+5. Add metadata retrieval, indexing, and AI features only after those decisions.

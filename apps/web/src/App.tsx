@@ -26,12 +26,16 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { mockChatPreview } from '@/features/chat/mockChatPreview';
+import { AddRepositoryDialog } from '@/features/repositories/AddRepositoryDialog';
+import { parseGitHubRepositoryUrl } from '@/features/repositories/parseGitHubRepositoryUrl';
+import { RepositoryPreviewCard } from '@/features/repositories/RepositoryPreviewCard';
+import type { AddRepositoryResult, RepositoryPreview } from '@/features/repositories/repositoryTypes';
 
 type Page = 'overview' | 'repositories' | 'chat' | 'settings';
 
 const navigation: { id: Page; label: string; icon: typeof Gauge; hint?: string }[] = [
   { id: 'overview', label: 'Overview', icon: Gauge },
-  { id: 'repositories', label: 'Repositories', icon: FolderGit2, hint: 'Soon' },
+  { id: 'repositories', label: 'Repositories', icon: FolderGit2, hint: 'Preview' },
   { id: 'chat', label: 'AI chat', icon: MessageSquareText, hint: 'Preview' },
   { id: 'settings', label: 'Settings', icon: Settings2 },
 ];
@@ -45,6 +49,24 @@ const pageLabels: Record<Page, string> = {
 
 export default function App() {
   const [page, setPage] = useState<Page>('overview');
+  const [repositories, setRepositories] = useState<RepositoryPreview[]>([]);
+  const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+
+  function addRepository(input: string): AddRepositoryResult {
+    const parsed = parseGitHubRepositoryUrl(input);
+    if (!parsed.ok) return { ok: false, message: parsed.message };
+    if (repositories.some((repository) => repository.id === parsed.value.id)) {
+      return { ok: false, message: "That repository is already in this tab's preview." };
+    }
+
+    const repository = { ...parsed.value, addedAt: new Date().toISOString() };
+    setRepositories((current) => [repository, ...current]);
+    return { ok: true, repository };
+  }
+
+  function removeRepository(id: string) {
+    setRepositories((current) => current.filter((repository) => repository.id !== id));
+  }
 
   return (
     <div className="app-shell">
@@ -92,8 +114,8 @@ export default function App() {
         </header>
 
         <main className="page-content">
-          {page === 'overview' && <Dashboard onNavigate={setPage} />}
-          {page === 'repositories' && <RepositoriesPage />}
+          {page === 'overview' && <Dashboard repositories={repositories} onNavigate={setPage} onAddRepository={() => setIsAddDialogOpen(true)} onRemoveRepository={removeRepository} />}
+          {page === 'repositories' && <RepositoriesPage repositories={repositories} onAddRepository={() => setIsAddDialogOpen(true)} onRemoveRepository={removeRepository} />}
           {page === 'chat' && <ChatPage />}
           {page === 'settings' && <SettingsPage />}
         </main>
@@ -104,6 +126,7 @@ export default function App() {
           <NavItem key={item.id} item={item} activePage={page} onNavigate={setPage} compact />
         ))}
       </nav>
+      <AddRepositoryDialog open={isAddDialogOpen} onClose={() => setIsAddDialogOpen(false)} onAdd={addRepository} />
     </div>
   );
 }
@@ -158,7 +181,17 @@ function NavItem({
   );
 }
 
-function Dashboard({ onNavigate }: { onNavigate: (page: Page) => void }) {
+function Dashboard({
+  repositories,
+  onNavigate,
+  onAddRepository,
+  onRemoveRepository,
+}: {
+  repositories: RepositoryPreview[];
+  onNavigate: (page: Page) => void;
+  onAddRepository: () => void;
+  onRemoveRepository: (id: string) => void;
+}) {
   return (
     <div className="page-stack">
       <div className="page-heading-row">
@@ -171,8 +204,8 @@ function Dashboard({ onNavigate }: { onNavigate: (page: Page) => void }) {
       </div>
 
       <section className="stat-grid" aria-label="Workspace overview">
-        <StatCard icon={FolderGit2} label="Repositories" value="—" detail="Connect flow not implemented" accent="violet" />
-        <StatCard icon={FileCode2} label="Files indexed" value="—" detail="No indexing has run" accent="blue" />
+        <StatCard icon={FolderGit2} label="Repository previews" value={String(repositories.length)} detail="URL previews in this tab" accent="violet" />
+        <StatCard icon={FileCode2} label="Files indexed" value="0" detail="No files have been fetched" accent="blue" />
         <StatCard icon={MessageSquareText} label="Conversations" value="—" detail="Chat is a UI preview" accent="green" />
       </section>
 
@@ -182,21 +215,27 @@ function Dashboard({ onNavigate }: { onNavigate: (page: Page) => void }) {
             <div>
               <div className="card-overline"><Boxes aria-hidden="true" className="size-3.5" /> YOUR WORKSPACE</div>
               <CardTitle className="workspace-card-title">A clear view starts here</CardTitle>
-              <CardDescription>Connect a repository when the access flow is ready.</CardDescription>
+              <CardDescription>Preview repository links in this tab. GitHub details are not fetched.</CardDescription>
             </div>
-            <Button variant="secondary" disabled title="Repository connection is not implemented yet">
-              <Plus aria-hidden="true" className="size-4" /> Add repository
+            <Button variant="secondary" onClick={onAddRepository}>
+              <Plus aria-hidden="true" className="size-4" /> Add Repository
             </Button>
           </CardHeader>
           <CardContent>
-            <div className="workspace-empty">
-              <div className="empty-icon"><FolderGit2 aria-hidden="true" className="size-5" /></div>
-              <h3>No repository connected</h3>
-              <p>This local preview does not connect to GitHub or store repository data.</p>
-              <Button variant="ghost" size="sm" onClick={() => onNavigate('repositories')}>
-                View repository area <ArrowUpRight aria-hidden="true" className="size-3.5" />
-              </Button>
-            </div>
+            {repositories.length === 0 ? (
+              <div className="workspace-empty">
+                <div className="empty-icon"><FolderGit2 aria-hidden="true" className="size-5" /></div>
+                <h3>No repository links in this tab</h3>
+                <p>Add a GitHub URL to preview its card. No GitHub request will be made.</p>
+                <Button variant="ghost" size="sm" onClick={() => onNavigate('repositories')}>
+                  View repository area <ArrowUpRight aria-hidden="true" className="size-3.5" />
+                </Button>
+              </div>
+            ) : (
+              <div className="repository-preview-list">
+                {repositories.map((repository) => <RepositoryPreviewCard key={repository.id} repository={repository} onRemove={onRemoveRepository} />)}
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -224,7 +263,7 @@ function Dashboard({ onNavigate }: { onNavigate: (page: Page) => void }) {
             </div>
             <Button variant="ghost" size="icon" disabled aria-label="More activity options"><MoreHorizontal className="size-4" /></Button>
           </CardHeader>
-          <CardContent><div className="activity-empty"><span className="activity-line" />Activity will appear after repository features are built.</div></CardContent>
+          <CardContent><div className="activity-empty"><span className="activity-line" />Indexing and chat activity are not implemented yet.</div></CardContent>
         </Card>
         <Card className="guardrail-card">
           <CardContent className="guardrail-content">
@@ -272,20 +311,39 @@ function RoadmapStep({ number, label, state, current = false, last = false }: { 
   );
 }
 
-function RepositoriesPage() {
+function RepositoriesPage({
+  repositories,
+  onAddRepository,
+  onRemoveRepository,
+}: {
+  repositories: RepositoryPreview[];
+  onAddRepository: () => void;
+  onRemoveRepository: (id: string) => void;
+}) {
   return (
     <div className="page-stack subpage-stack">
-      <PageHeading eyebrow="YOUR CODEBASES" title="Repositories" subtitle="A focused home for the projects you want to understand." />
-      <Card className="large-empty-card">
-        <CardContent className="large-empty-content">
-          <div className="empty-orbit"><GitBranch aria-hidden="true" className="size-6" /></div>
-          <Badge tone="neutral">Coming soon</Badge>
-          <h2>Repository connections are next</h2>
-          <p>This preview does not connect to GitHub, fetch source files, or start indexing jobs.</p>
-          <Button disabled title="Repository connection is not implemented yet"><Plus aria-hidden="true" className="size-4" /> Add a repository</Button>
-          <span className="fine-print">No GitHub authorization or repository data is stored.</span>
-        </CardContent>
-      </Card>
+      <PageHeading eyebrow="YOUR CODEBASES" title="Repositories" subtitle="Add GitHub URLs to a temporary local preview.">
+        <Button onClick={onAddRepository}><Plus aria-hidden="true" className="size-4" /> Add Repository</Button>
+      </PageHeading>
+      {repositories.length === 0 ? (
+        <Card className="large-empty-card">
+          <CardContent className="large-empty-content">
+            <div className="empty-orbit"><GitBranch aria-hidden="true" className="size-6" /></div>
+            <Badge tone="neutral">Frontend preview</Badge>
+            <h2>No repository links yet</h2>
+            <p>Add a GitHub URL to see a temporary card. Only its owner and repository name are read from the URL.</p>
+            <Button onClick={onAddRepository}><Plus aria-hidden="true" className="size-4" /> Add Repository</Button>
+            <span className="fine-print">No GitHub request, metadata lookup, or indexing job will run.</span>
+          </CardContent>
+        </Card>
+      ) : (
+        <section className="repository-page-list" aria-label="Repository URL previews">
+          <div className="repository-list-note"><LockKeyhole aria-hidden="true" className="size-3.5" /><span>These URLs exist only in this tab and will be cleared when you refresh.</span><Badge>{repositories.length} {repositories.length === 1 ? 'preview' : 'previews'}</Badge></div>
+          <div className="repository-preview-list">
+            {repositories.map((repository) => <RepositoryPreviewCard key={repository.id} repository={repository} onRemove={onRemoveRepository} />)}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
