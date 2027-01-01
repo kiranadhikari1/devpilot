@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -25,13 +25,17 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { mockChatPreview } from '@/features/chat/mockChatPreview';
+import { mockChatPreviews } from '@/features/chat/mockChatPreview';
 import { AddRepositoryDialog } from '@/features/repositories/AddRepositoryDialog';
-import { parseGitHubRepositoryUrl } from '@/features/repositories/parseGitHubRepositoryUrl';
+import { ConfirmRemoveRepositoryDialog } from '@/features/repositories/ConfirmRemoveRepositoryDialog';
+import { RepositoryDetailsPage } from '@/features/repositories/RepositoryDetailsPage';
+import { RepositoryListControls, type RepositoryFilter, type RepositorySort } from '@/features/repositories/RepositoryListControls';
+import { useRepositoryPreviews } from '@/features/repositories/useRepositoryPreviews';
+import { PageHeading } from '@/components/PageHeading';
 import { RepositoryPreviewCard } from '@/features/repositories/RepositoryPreviewCard';
-import type { AddRepositoryResult, RepositoryPreview } from '@/features/repositories/repositoryTypes';
+import type { RepositoryPreview } from '@/features/repositories/repositoryTypes';
 
-type Page = 'overview' | 'repositories' | 'chat' | 'settings';
+type Page = 'overview' | 'repositories' | 'repository-detail' | 'chat' | 'settings';
 
 const navigation: { id: Page; label: string; icon: typeof Gauge; hint?: string }[] = [
   { id: 'overview', label: 'Overview', icon: Gauge },
@@ -43,29 +47,33 @@ const navigation: { id: Page; label: string; icon: typeof Gauge; hint?: string }
 const pageLabels: Record<Page, string> = {
   overview: 'Overview',
   repositories: 'Repositories',
+  'repository-detail': 'Repository details',
   chat: 'AI chat',
   settings: 'Settings',
 };
 
 export default function App() {
   const [page, setPage] = useState<Page>('overview');
-  const [repositories, setRepositories] = useState<RepositoryPreview[]>([]);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+  const [selectedRepositoryId, setSelectedRepositoryId] = useState<string | null>(null);
+  const [pendingRemovalId, setPendingRemovalId] = useState<string | null>(null);
+  const { repositories, addRepository, updateRepositoryDetails, removeRepository } = useRepositoryPreviews();
+  const selectedRepository = repositories.find((repository) => repository.id === selectedRepositoryId) || null;
+  const pendingRemoval = repositories.find((repository) => repository.id === pendingRemovalId) || null;
+  const activePage: Page = page === 'repository-detail' ? 'repositories' : page;
 
-  function addRepository(input: string): AddRepositoryResult {
-    const parsed = parseGitHubRepositoryUrl(input);
-    if (!parsed.ok) return { ok: false, message: parsed.message };
-    if (repositories.some((repository) => repository.id === parsed.value.id)) {
-      return { ok: false, message: "That repository is already in this tab's preview." };
-    }
-
-    const repository = { ...parsed.value, addedAt: new Date().toISOString() };
-    setRepositories((current) => [repository, ...current]);
-    return { ok: true, repository };
+  function openRepositoryDetails(id: string) {
+    setSelectedRepositoryId(id);
+    setPage('repository-detail');
   }
 
-  function removeRepository(id: string) {
-    setRepositories((current) => current.filter((repository) => repository.id !== id));
+  function confirmRemoval() {
+    if (pendingRemovalId) removeRepository(pendingRemovalId);
+    if (pendingRemovalId === selectedRepositoryId) {
+      setSelectedRepositoryId(null);
+      setPage('repositories');
+    }
+    setPendingRemovalId(null);
   }
 
   return (
@@ -74,59 +82,35 @@ export default function App() {
         <Brand />
         <div className="workspace-switcher">
           <div className="workspace-avatar">L</div>
-          <div className="min-w-0 flex-1">
-            <p className="workspace-name">Local workspace</p>
-            <p className="workspace-meta">Personal preview</p>
-          </div>
+          <div className="min-w-0 flex-1"><p className="workspace-name">Local workspace</p><p className="workspace-meta">Personal preview</p></div>
           <MoreHorizontal aria-hidden="true" className="size-4 text-muted-foreground" />
         </div>
-        <Navigation activePage={page} onNavigate={setPage} />
+        <Navigation activePage={activePage} onNavigate={setPage} />
         <div className="sidebar-bottom">
-          <div className="local-status">
-            <span className="status-dot" aria-hidden="true" />
-            <div>
-              <p className="text-xs font-medium text-foreground">Local UI only</p>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">No services connected</p>
-            </div>
-          </div>
-          <button className="sidebar-help" type="button" disabled>
-            <CircleHelp aria-hidden="true" className="size-4" />
-            <span>Help center</span>
-            <span className="soon-label">Soon</span>
-          </button>
+          <div className="local-status"><span className="status-dot" aria-hidden="true" /><div><p className="text-xs font-medium text-foreground">Local UI only</p><p className="mt-0.5 text-[11px] text-muted-foreground">No services connected</p></div></div>
+          <button className="sidebar-help" type="button" disabled><CircleHelp aria-hidden="true" className="size-4" /><span>Help center</span><span className="soon-label">Soon</span></button>
         </div>
       </aside>
 
       <div className="main-column">
         <header className="topbar">
-          <div className="breadcrumbs" aria-label="Current page">
-            <span className="breadcrumb-home">DevPilot</span>
-            <ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground/60" />
-            <span className="breadcrumb-current">{pageLabels[page]}</span>
-          </div>
-          <div className="topbar-actions">
-            <Button variant="secondary" size="sm" className="local-only-button" disabled>
-              <LockKeyhole aria-hidden="true" className="size-3.5" />
-              Local only
-            </Button>
-            <div className="profile-mark" aria-label="Local preview profile">D</div>
-          </div>
+          <div className="breadcrumbs" aria-label="Current page"><span className="breadcrumb-home">DevPilot</span><ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground/60" /><span className="breadcrumb-current">{pageLabels[page]}</span></div>
+          <div className="topbar-actions"><Button variant="secondary" size="sm" className="local-only-button" disabled><LockKeyhole aria-hidden="true" className="size-3.5" />Local only</Button><div className="profile-mark" aria-label="Local preview profile">D</div></div>
         </header>
 
         <main className="page-content">
-          {page === 'overview' && <Dashboard repositories={repositories} onNavigate={setPage} onAddRepository={() => setIsAddDialogOpen(true)} onRemoveRepository={removeRepository} />}
-          {page === 'repositories' && <RepositoriesPage repositories={repositories} onAddRepository={() => setIsAddDialogOpen(true)} onRemoveRepository={removeRepository} />}
+          {page === 'overview' && <Dashboard repositories={repositories} onNavigate={setPage} onAddRepository={() => setIsAddDialogOpen(true)} onOpenRepositoryDetails={openRepositoryDetails} onRemoveRepository={setPendingRemovalId} />}
+          {page === 'repositories' && <RepositoriesPage repositories={repositories} onAddRepository={() => setIsAddDialogOpen(true)} onOpenRepositoryDetails={openRepositoryDetails} onRemoveRepository={setPendingRemovalId} />}
+          {page === 'repository-detail' && selectedRepository && <RepositoryDetailsPage repository={selectedRepository} onBack={() => setPage('repositories')} onSave={(id, details) => updateRepositoryDetails(id, details)} onRequestRemove={setPendingRemovalId} />}
+          {page === 'repository-detail' && !selectedRepository && <RepositoriesPage repositories={repositories} onAddRepository={() => setIsAddDialogOpen(true)} onOpenRepositoryDetails={openRepositoryDetails} onRemoveRepository={setPendingRemovalId} />}
           {page === 'chat' && <ChatPage />}
           {page === 'settings' && <SettingsPage />}
         </main>
       </div>
 
-      <nav className="mobile-nav" aria-label="Mobile navigation">
-        {navigation.map((item) => (
-          <NavItem key={item.id} item={item} activePage={page} onNavigate={setPage} compact />
-        ))}
-      </nav>
+      <nav className="mobile-nav" aria-label="Mobile navigation">{navigation.map((item) => <NavItem key={item.id} item={item} activePage={activePage} onNavigate={setPage} compact />)}</nav>
       <AddRepositoryDialog open={isAddDialogOpen} onClose={() => setIsAddDialogOpen(false)} onAdd={addRepository} />
+      <ConfirmRemoveRepositoryDialog open={Boolean(pendingRemoval)} repositoryLabel={pendingRemoval ? `${pendingRemoval.owner}/${pendingRemoval.name}` : ''} onCancel={() => setPendingRemovalId(null)} onConfirm={confirmRemoval} />
     </div>
   );
 }
@@ -185,11 +169,13 @@ function Dashboard({
   repositories,
   onNavigate,
   onAddRepository,
+  onOpenRepositoryDetails,
   onRemoveRepository,
 }: {
   repositories: RepositoryPreview[];
   onNavigate: (page: Page) => void;
   onAddRepository: () => void;
+  onOpenRepositoryDetails: (id: string) => void;
   onRemoveRepository: (id: string) => void;
 }) {
   return (
@@ -233,7 +219,7 @@ function Dashboard({
               </div>
             ) : (
               <div className="repository-preview-list">
-                {repositories.map((repository) => <RepositoryPreviewCard key={repository.id} repository={repository} onRemove={onRemoveRepository} />)}
+                {repositories.map((repository) => <RepositoryPreviewCard key={repository.id} repository={repository} onOpenDetails={onOpenRepositoryDetails} onRemove={onRemoveRepository} />)}
               </div>
             )}
           </CardContent>
@@ -311,70 +297,71 @@ function RoadmapStep({ number, label, state, current = false, last = false }: { 
   );
 }
 
-function RepositoriesPage({
-  repositories,
-  onAddRepository,
-  onRemoveRepository,
-}: {
+function RepositoriesPage({ repositories, onAddRepository, onOpenRepositoryDetails, onRemoveRepository }: {
   repositories: RepositoryPreview[];
   onAddRepository: () => void;
+  onOpenRepositoryDetails: (id: string) => void;
   onRemoveRepository: (id: string) => void;
 }) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<RepositoryFilter>('all');
+  const [sort, setSort] = useState<RepositorySort>('recent');
+  const visibleRepositories = useMemo(() => {
+    const normalizedQuery = query.trim().toLocaleLowerCase();
+    return repositories
+      .filter((repository) => {
+        const hasDetails = Boolean(repository.description.trim() || repository.language.trim());
+        const matchesFilter = filter === 'all' || (filter === 'with-details' ? hasDetails : !hasDetails);
+        const matchesQuery = !normalizedQuery || `${repository.name} ${repository.owner} ${repository.url}`.toLocaleLowerCase().includes(normalizedQuery);
+        return matchesFilter && matchesQuery;
+      })
+      .sort((a, b) => sort === 'recent'
+        ? b.addedAt.localeCompare(a.addedAt)
+        : sort === 'name'
+          ? a.name.localeCompare(b.name) || a.owner.localeCompare(b.owner)
+          : a.owner.localeCompare(b.owner) || a.name.localeCompare(b.name));
+  }, [filter, query, repositories, sort]);
+
   return (
     <div className="page-stack subpage-stack">
-      <PageHeading eyebrow="YOUR CODEBASES" title="Repositories" subtitle="Add GitHub URLs to a temporary local preview.">
+      <PageHeading eyebrow="YOUR CODEBASES" title="Repositories" subtitle="Manage temporary URL previews and notes in this tab.">
         <Button onClick={onAddRepository}><Plus aria-hidden="true" className="size-4" /> Add Repository</Button>
       </PageHeading>
       {repositories.length === 0 ? (
-        <Card className="large-empty-card">
-          <CardContent className="large-empty-content">
-            <div className="empty-orbit"><GitBranch aria-hidden="true" className="size-6" /></div>
-            <Badge tone="neutral">Frontend preview</Badge>
-            <h2>No repository links yet</h2>
-            <p>Add a GitHub URL to see a temporary card. Only its owner and repository name are read from the URL.</p>
-            <Button onClick={onAddRepository}><Plus aria-hidden="true" className="size-4" /> Add Repository</Button>
-            <span className="fine-print">No GitHub request, metadata lookup, or indexing job will run.</span>
-          </CardContent>
-        </Card>
+        <Card className="large-empty-card"><CardContent className="large-empty-content"><div className="empty-orbit"><GitBranch aria-hidden="true" className="size-6" /></div><Badge tone="neutral">Frontend preview</Badge><h2>No repository links yet</h2><p>Add a GitHub URL to see a temporary card. Only its owner and repository name are read from the URL.</p><Button onClick={onAddRepository}><Plus aria-hidden="true" className="size-4" /> Add Repository</Button><span className="fine-print">No GitHub request, metadata lookup, or indexing job will run.</span></CardContent></Card>
       ) : (
         <section className="repository-page-list" aria-label="Repository URL previews">
-          <div className="repository-list-note"><LockKeyhole aria-hidden="true" className="size-3.5" /><span>These URLs exist only in this tab and will be cleared when you refresh.</span><Badge>{repositories.length} {repositories.length === 1 ? 'preview' : 'previews'}</Badge></div>
-          <div className="repository-preview-list">
-            {repositories.map((repository) => <RepositoryPreviewCard key={repository.id} repository={repository} onRemove={onRemoveRepository} />)}
-          </div>
+          <div className="repository-list-note"><LockKeyhole aria-hidden="true" className="size-3.5" /><span>These URLs and notes exist only in this tab and will clear when you refresh.</span><Badge>{repositories.length} {repositories.length === 1 ? 'preview' : 'previews'}</Badge></div>
+          <RepositoryListControls query={query} filter={filter} sort={sort} onQueryChange={setQuery} onFilterChange={setFilter} onSortChange={setSort} />
+          {visibleRepositories.length ? <div className="repository-preview-list">{visibleRepositories.map((repository) => <RepositoryPreviewCard key={repository.id} repository={repository} onOpenDetails={onOpenRepositoryDetails} onRemove={onRemoveRepository} />)}</div> : <div className="repository-filter-empty"><SearchIcon /> <p>No previews match these controls.</p><Button variant="ghost" size="sm" onClick={() => { setQuery(''); setFilter('all'); }}>Clear search and filter</Button></div>}
         </section>
       )}
     </div>
   );
 }
 
+function SearchIcon() { return <FolderGit2 aria-hidden="true" className="size-5" />; }
+
 function ChatPage() {
+  const [selectedId, setSelectedId] = useState(mockChatPreviews[0].id);
+  const selectedPreview = mockChatPreviews.find((preview) => preview.id === selectedId) || mockChatPreviews[0];
   return (
     <div className="page-stack subpage-stack">
-      <PageHeading eyebrow="CODEBASE CHAT" title="Ask with context" subtitle="A future conversation space for questions grounded in your source code.">
-        <Badge tone="neutral"><Sparkles aria-hidden="true" className="size-3" /> Coming soon</Badge>
-      </PageHeading>
+      <PageHeading eyebrow="CODEBASE CHAT" title="Ask with context" subtitle="A future conversation space for questions grounded in your source code."><Badge tone="neutral"><Sparkles aria-hidden="true" className="size-3" /> Coming soon</Badge></PageHeading>
       <div className="chat-layout">
         <Card className="conversation-sidebar">
-          <CardHeader className="conversation-heading">
-            <div><CardTitle>Conversations</CardTitle><CardDescription>Saved chats will appear here.</CardDescription></div>
-            <Button variant="secondary" size="icon" disabled aria-label="Create conversation"><Plus className="size-4" /></Button>
-          </CardHeader>
-          <CardContent><div className="conversation-empty"><MessageSquareText aria-hidden="true" className="size-4" /><span>No conversations yet</span></div></CardContent>
+          <CardHeader className="conversation-heading"><div><CardTitle>Example conversations</CardTitle><CardDescription>Selectable mock content only.</CardDescription></div><Button variant="secondary" size="icon" disabled aria-label="Create conversation"><Plus className="size-4" /></Button></CardHeader>
+          <CardContent className="mock-conversation-list">{mockChatPreviews.map((preview) => <button key={preview.id} type="button" className={`mock-conversation ${selectedPreview.id === preview.id ? 'is-selected' : ''}`} aria-pressed={selectedPreview.id === preview.id} onClick={() => setSelectedId(preview.id)}><MessageSquareText aria-hidden="true" className="size-4" /><span>{preview.title}</span><Badge tone="quiet">Mock</Badge></button>)}</CardContent>
         </Card>
         <Card className="chat-panel">
           <div className="mock-notice"><div className="mock-notice-icon"><Sparkles aria-hidden="true" className="size-4" /></div><div><strong>Illustrative chat preview</strong><span>Mock content only. No repository was indexed and no AI provider is connected.</span></div><Badge>Mock</Badge></div>
           <div className="chat-thread">
             <div className="chat-repo-context"><span className="context-mark"><Code2 aria-hidden="true" className="size-3.5" /></span><span>Repository context</span><Badge tone="quiet">Not connected</Badge></div>
-            <div className="chat-message user-message"><div className="message-avatar user-avatar">Y</div><div className="message-body"><span className="message-author">You <span>· example prompt</span></span><p>{mockChatPreview.question}</p></div></div>
-            <div className="chat-message assistant-message"><div className="message-avatar assistant-avatar"><Bot aria-hidden="true" className="size-4" /></div><div className="message-body"><span className="message-author">DevPilot <span>· example response</span></span><p>{mockChatPreview.answer}</p><div className="source-preview"><div className="source-preview-heading"><FileCode2 aria-hidden="true" className="size-3.5" /><span>Example citation · not a real result</span></div><div className="source-preview-path"><code>{mockChatPreview.source.path}</code><span>Lines {mockChatPreview.source.lines}</span><SquareArrowOutUpRight aria-hidden="true" className="size-3" /></div></div></div></div>
+            <div className="chat-message user-message"><div className="message-avatar user-avatar">Y</div><div className="message-body"><span className="message-author">You <span>| example prompt</span></span><p>{selectedPreview.question}</p></div></div>
+            <div className="chat-message assistant-message"><div className="message-avatar assistant-avatar"><Bot aria-hidden="true" className="size-4" /></div><div className="message-body"><span className="message-author">DevPilot <span>| mock response</span></span><p>{selectedPreview.answer}</p><div className="source-preview"><div className="source-preview-heading"><FileCode2 aria-hidden="true" className="size-3.5" /><span>Mock citation | not a real result</span></div><div className="source-preview-path"><code>{selectedPreview.source.path}</code><span>Lines {selectedPreview.source.lines}</span><SquareArrowOutUpRight aria-hidden="true" className="size-3" /></div></div></div></div>
           </div>
-          <div className="composer-wrap">
-            <label className="sr-only" htmlFor="chat-question">Question composer</label>
-            <textarea id="chat-question" className="chat-composer" placeholder="Ask about this codebase…" disabled aria-describedby="chat-composer-status" />
-            <div className="composer-footer"><span id="chat-composer-status"><LockKeyhole aria-hidden="true" className="size-3" /> Chat is not connected</span><Button disabled title="AI chat is a visual preview only">Send <ArrowUpRight aria-hidden="true" className="size-3.5" /></Button></div>
-          </div>
-          <p className="chat-disclaimer">AI responses and source citations are not implemented. This sample cannot be submitted or regenerated.</p>
+          <div className="composer-wrap"><label className="sr-only" htmlFor="chat-question">Question composer</label><textarea id="chat-question" className="chat-composer" placeholder="Chat is coming soon" disabled aria-describedby="chat-composer-status" /><div className="composer-footer"><span id="chat-composer-status"><LockKeyhole aria-hidden="true" className="size-3" /> Chat is not connected</span><Button disabled title="AI chat is a visual preview only">Send <ArrowUpRight aria-hidden="true" className="size-3.5" /></Button></div></div>
+          <p className="chat-disclaimer">AI responses and source citations are not implemented. Selecting an example only changes static mock content.</p>
         </Card>
       </div>
     </div>
@@ -395,8 +382,4 @@ function SettingsPage() {
 
 function SettingsRow({ icon: Icon, title, detail }: { icon: typeof ShieldCheck; title: string; detail: string }) {
   return <div className="settings-row"><span className="settings-row-icon"><Icon aria-hidden="true" className="size-4" /></span><div><p>{title}</p><span>{detail}</span></div><Check aria-hidden="true" className="size-4 text-emerald-400" /></div>;
-}
-
-function PageHeading({ eyebrow, title, subtitle, children }: { eyebrow: string; title: string; subtitle: string; children?: ReactNode }) {
-  return <div className="page-heading-row"><div><p className="eyebrow">{eyebrow}</p><h1 className="page-title">{title}<span className="title-dot">.</span></h1><p className="page-subtitle">{subtitle}</p></div>{children}</div>;
 }

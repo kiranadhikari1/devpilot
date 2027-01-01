@@ -11,6 +11,7 @@ const buttonStyles = cva(
         primary: 'bg-primary text-primary-foreground shadow-sm hover:bg-primary/90',
         secondary: 'border border-border bg-secondary text-foreground hover:bg-secondary/75',
         ghost: 'text-muted-foreground hover:bg-secondary hover:text-foreground',
+        destructive: 'bg-rose-600 text-white shadow-sm hover:bg-rose-500',
       },
       size: {
         default: 'h-10 px-4',
