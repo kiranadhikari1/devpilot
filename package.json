@@ -1,0 +1,22 @@
+{
+  "name": "devpilot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "dev": "npm run dev --workspace @devpilot/web",
+    "build": "npm run build --workspace @devpilot/web",
+    "typecheck": "npm run typecheck --workspace @devpilot/web",
+    "test": "npm run test --workspace @devpilot/web",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "eslint": "^9.36.0",
+    "@eslint/js": "^9.36.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^16.4.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.44.1"
+  }
+}
